@@ -1,0 +1,79 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch assistant UI
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            "https://raw.githubusercontent.com/hk54292337-arch/Facet/7520c23934aa8aaf519fd187efb6ee5941117b9a/Sources/App/SiriLLMAssistantView.swift" \
+            -o Sources/SiriLLMAssistantView.swift
+          test -s Sources/SiriLLMAssistantView.swift
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project SiriLLMHelper.xcodeproj \
+            -scheme SiriLLMHelper \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          test -n "$APP_PATH"
+          IPA_NAME="SiriLLMHelper-v1.0-b${{ github.run_number }}-unsigned.ipa"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr "$IPA_NAME" Payload
+          cp "$IPA_NAME" SiriLLMHelper.ipa
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SiriLLMHelper-ipa
+          path: "*.ipa"
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v1.0-b${{ github.run_number }}"
+          gh release create "$TAG" SiriLLMHelper.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Siri 大模型助手 v1.0 b${{ github.run_number }}" \
+            --notes "独立安装配置助手未签名 IPA。实际换模型需 iOS 27.3 国行千问 Siri、代理软件与 MITM；本 App 不运行代理、不保存 API Key。" \
+            || true
