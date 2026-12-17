@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-26-intel
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -51,12 +51,26 @@ jobs:
           set -euo pipefail
           APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -n 1)"
           test -n "$APP_PATH"
-          IPA_NAME="SiriLLMHelper-v1.0-b${{ github.run_number }}-unsigned.ipa"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
+          IPA_NAME="Siri大模型助手-v1.0-b${{ github.run_number }}-未签名.ipa"
           zip -qr "$IPA_NAME" Payload
           cp "$IPA_NAME" SiriLLMHelper.ipa
           echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          unzip -l SiriLLMHelper.ipa | head -40
+          mkdir -p verify
+          unzip -q SiriLLMHelper.ipa -d verify
+          APP="$(find verify/Payload -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :LSApplicationQueriesSchemes' "$APP/Info.plist"
+          test -x "$APP/SiriLLMHelper"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -75,5 +89,4 @@ jobs:
           gh release create "$TAG" SiriLLMHelper.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --title "Siri 大模型助手 v1.0 b${{ github.run_number }}" \
-            --notes "独立安装配置助手未签名 IPA。实际换模型需 iOS 27.3 国行千问 Siri、代理软件与 MITM；本 App 不运行代理、不保存 API Key。" \
-            || true
+            --notes "独立安装配置助手未签名 IPA。实际换模型需 iOS 27.3 国行千问 Siri、代理软件与 MITM；本 App 不运行代理、不保存 API Key。"
